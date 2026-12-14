@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SafeSend</title>
+  <style>
+  @import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600;700&display=swap");
+
+  html { min-height: 100%; background: linear-gradient(135deg, #0b1045, #3a1578 55%, #12206b) fixed; }
+  body {
+    font-family: "Space Grotesk", "Segoe UI", sans-serif; color: #f4f2ff;
+    max-width: 480px; margin: 32px auto; padding: 28px;
+    background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.18); border-radius: 20px;
+  }
+  h1 { margin: 0 0 16px; font-size: 44px; color: #f5c65b; }
+  h3 { margin: 28px 0 8px; padding-top: 20px; border-top: 1px solid rgba(245,198,91,.35); }
+  input, button { font: inherit; padding: 12px 14px; margin: 5px 0; border-radius: 10px; }
+  input { width: 100%; box-sizing: border-box; color: #fff; background: rgba(5,8,40,.55); border: 1px solid #6f63c9; }
+  input::placeholder { color: #b9b3e6; }
+  button { cursor: pointer; font-weight: 600; border: 1px solid #f5c65b; background: transparent; color: #f5c65b; }
+  button:hover { background: rgba(245,198,91,.15); }
+  #send { width: 100%; background: #f5c65b; color: #1a1147; }
+  #send:hover { background: #ffd87d; }
+  input:focus, button:focus-visible { outline: 3px solid #8fb4ff; }
+  #status { margin: 24px 0 0; font-size: 22px; font-weight: 700; color: #f5c65b; }
+  #msg { overflow-wrap: anywhere; color: #d9d5ff; }
+    body { max-width: 1040px; display: grid; grid-template-columns: 1.1fr 1fr; column-gap: 48px; align-content: start; }
+  body > * { grid-column: 2; }
+  .hero { grid-column: 1; grid-row: 1 / span 20; align-self: center; }
+  .hero h2 { font-size: 52px; line-height: 1.05; margin: 0 0 24px; }
+  .step { margin: 12px 0; padding: 14px 18px; border-radius: 40px 8px 40px 8px;
+          background: linear-gradient(90deg, rgba(245,198,91,.28), rgba(143,108,255,.25)); }
+  html { background: radial-gradient(circle at 10% 15%, #7b3ff2 0, transparent 30%),
+         radial-gradient(circle at 90% 85%, #c9912f 0, transparent 28%), #0b0f38 fixed; }
+  @media (max-width: 800px) {
+    body { display: block; }
+    .hero h2 { font-size: 36px; }
+  }
+    html { background: #0b2254 url("bg.png") center / cover fixed; }
+  body { display: block; max-width: 460px; margin: 32px 0 32px 5vw; background: rgba(11,26,74,.9); }
+  .hero h2 { font-size: 36px; }
+  @media (max-width: 600px) { body { margin: 12px; } }
+</style>
+</head>
+<body>
+      <div class="hero">
+    <h2>Send crypto without the fear</h2>
+    <div class="step">Check the address before you send</div>
+    <div class="step">Cancel within 5 minutes</div>
+    <div class="step">See if it’s held or done</div>
+  </div>
+  <h1>SafeSend</h1>
+  <button id="connect">Connect MetaMask</button>
+
+  <h3>Send</h3>
+  <input id="to" placeholder="Receiver address">
+  <input id="amount" value="0.0001" placeholder="Amount (ETH)">
+  <button id="send">Check and send</button>
+
+  <h3>Cancel or release</h3>
+  <input id="pid" placeholder="Payment ID">
+  <button id="cancel">Cancel payment</button>
+  <button id="release">Release payment</button>
+
+  <p id="status"></p>
+  <p id="msg"></p>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js"></script>
+  <script>
+    const CONTRACT = "0x15a00Baa9E5555F5877f59e00eE9D475f1E5e875";
+    const ABI = [
+      "function send(address receiver) payable returns (uint256)",
+      "function cancel(uint256 id)",
+      "function release(uint256 id)",
+      "event PaymentCreated(uint256 indexed id, address indexed sender, address indexed receiver, uint256 amount, uint256 releaseTime)"
+    ];
+    const $ = (id) => document.getElementById(id);
+    const show = (status, msg = "") => { $("status").textContent = status; $("msg").textContent = msg; };
+
+    async function getContract() {
+      if (!window.ethereum) throw new Error("MetaMask kaanom.");
+      await ethereum.request({ method: "eth_requestAccounts" });
+      await ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xaa36a7" }] });
+      const signer = await new ethers.BrowserProvider(ethereum).getSigner();
+      return new ethers.Contract(CONTRACT, ABI, signer);
+    }
+
+    function checkAddress(a) {
+      if (!/^0x[0-9a-fA-F]{40}$/.test(a)) throw new Error("Address format thappu.");
+      const body = a.slice(2);
+      if (body === body.toLowerCase() || body === body.toUpperCase())
+        throw new Error("Checksum illa. Wallet-la irundhu marubadi copy pannunga.");
+      try { ethers.getAddress(a); }
+      catch { throw new Error("Oru letter thappa irukkalaam!"); }
+    }
+
+    async function track(action) {
+      try {
+        show("Waiting for MetaMask...");
+        const tx = await action();
+        show("Sent ➜ Confirming...", "Tx: " + tx.hash);
+        const receipt = await tx.wait();
+        show("Done ✅", "Tx: " + tx.hash);
+        return receipt;
+      } catch (e) {
+        show("Not done ❌", e.reason || e.shortMessage || e.message);
+      }
+    }
+
+    $("connect").onclick = async () => {
+      try {
+        const c = await getContract();
+        show("Connected", await c.runner.getAddress());
+      } catch (e) { show("Not connected ❌", e.message); }
+    };
+
+    $("send").onclick = async () => {
+      const to = $("to").value.trim();
+      const amount = $("amount").value.trim();
+      try { checkAddress(to); }
+      catch (e) { return show("Warning ⚠️", e.message); }
+      if (!confirm(`Neenga sure ah?\n${amount} ETH\nStart: ${to.slice(0, 8)}  End: ${to.slice(-6)}`)) return;
+
+      let c;
+      const receipt = await track(async () => {
+        c = await getContract();
+        return c.send(to, { value: ethers.parseEther(amount) });
+      });
+      if (!receipt) return;
+      const event = receipt.logs.map((l) => c.interface.parseLog(l)).find((l) => l && l.name === "PaymentCreated");
+      $("pid").value = event.args.id.toString();
+      show("Held ⏳", `Payment ID ${event.args.id}. 5 minutes kulla cancel pannalaam.`);
+    };
+
+    for (const name of ["cancel", "release"]) {
+      $(name).onclick = () => {
+        const id = $("pid").value.trim();
+        if (!/^\d+$/.test(id)) return show("Warning ⚠️", "Payment ID kudunga.");
+        track(async () => (await getContract())[name](id));
+      };
+    }
+  </script>
+</body>
+</html>
